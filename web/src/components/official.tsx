@@ -6,6 +6,7 @@ import { IconCopy } from './icons';
 import { AttachedMedia, MediaPicker } from './media';
 import { WhatsAppText } from './composer';
 import { relativeTime } from '../format';
+import { META_BILLING_URL } from './meta-billing';
 
 const META_APPS = 'https://developers.facebook.com/apps';
 const BUSINESS_SETTINGS = 'https://business.facebook.com/latest/settings';
@@ -144,9 +145,11 @@ export function OfficialGuide({ setup }: { setup: OfficialSetup | undefined }) {
             Under <strong>Webhook fields</strong> click <strong>Manage</strong> and subscribe to <code>messages</code> and <code>message_template_status_update</code>.
           </span>
         </GuideStep>
-        <GuideStep n={6} title="Add a payment method and go live">
+        <GuideStep n={6} title="Set up paying Meta, and go live">
           <span>
-            Meta bills your business directly for template messages. Add a card in <strong>WhatsApp Manager → Payment settings</strong>, otherwise campaigns fail with a payment error.
+            Meta bills your business directly for template messages. Open <Ext href={META_BILLING_URL}>Billing &amp; payments</Ext> → the <strong>Messaging accounts</strong> tab (not Ad
+            accounts) → your WhatsApp account. Either <strong>Add funds</strong> with UPI to pay in advance, or add a card. Meta doesn't let you change this choice later. Without it, campaigns fail
+            with a payment error. <strong>Account &amp; billing</strong> in WA Reach explains this step by step once the number is connected.
           </span>
           <span>
             Switch the app to <strong>Live</strong> (toggle at the top of the app dashboard; it needs a Privacy Policy URL under App settings → Basic).
