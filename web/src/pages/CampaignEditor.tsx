@@ -21,6 +21,7 @@ import { Composer, MessagePreview } from '../components/composer';
 import { SessionSelect, TagPicker, useSessions, useTags } from '../components/pickers';
 import { TemplatePicker, useTemplate, withSampleContact } from '../components/official';
 import { TemplatePreview, previewOfTemplate } from '../components/meta-templates';
+import { MetaBillingButton, messagingAccounts, roughCost } from '../components/meta-billing';
 import { AUDIENCE_HANDOFF } from './Contacts';
 import { formatDuration, formatNumber, fromLocalInput, toLocalInput } from '../format';
 
@@ -540,6 +541,12 @@ export function CampaignEditorPage() {
               </dd>
             </dl>
             {!sessionId && <Callout tone="warn">Choose a number to send from on the Sending step.</Callout>}
+            {official && (
+              <Callout>
+                <strong>Meta charges for these messages.</strong> A marketing message costs about ₹1 with GST, so this campaign is up to {roughCost(preview?.eligible ?? 0)}. The money comes from your
+                Meta account; if it runs out, messages stop. <MetaBillingButton accounts={messagingAccounts(numbers?.items.filter(n => n.id === sessionId))} />
+              </Callout>
+            )}
           </Card>
           <Card title="Send yourself a test">
             <div className="stack">

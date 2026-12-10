@@ -66,7 +66,8 @@ const MESSAGES: Record<number, string> = {
   131026: 'Message undeliverable: the number may not be on WhatsApp, or is on an old WhatsApp version',
   131030: 'This number is not in your test recipient list. Add it in your Meta app (WhatsApp → API Setup), or finish adding your own business number',
   131031: 'Your WhatsApp Business Account is locked or restricted. Check WhatsApp Manager',
-  131042: 'Payment problem on your WhatsApp Business Account. Add a valid payment method in Meta Business Settings',
+  131042:
+    'Meta payment problem: the money in your Meta account for WhatsApp has run out, or the card was declined. Add money in Meta (Billing & payments → Messaging accounts; Account & billing in WA Reach shows how), then click Check connection on the WhatsApp numbers page',
   131045: 'The phone number is not registered for the Cloud API yet',
   131047: 'More than 24 hours have passed since the customer last messaged, so only an approved template can be sent',
   131048: 'Meta limited sending from this number because of spam reports; slow down and review your content',

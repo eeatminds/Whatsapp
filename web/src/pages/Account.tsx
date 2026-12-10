@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { del, patch, post, put, useApi, errorMessage, ROLE_LABEL, type Payment, type PlatformUser, type Settings, type TenantInfo } from '../api';
 import { Button, Callout, Card, ErrorNote, Field, Loading, Modal, PageHeader, Toggle, useConfirm, useToast } from '../components/ui';
 import { IconCopy } from '../components/icons';
-import { useTags } from '../components/pickers';
+import { useSessions, useTags } from '../components/pickers';
+import { MetaBillingCard, messagingAccounts } from '../components/meta-billing';
 import { useSession, money } from '../session';
 import { formatDate, relativeTime } from '../format';
 import { AccessBadge } from './Admin';
@@ -314,6 +315,8 @@ export function AccountPage() {
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
   const isOwner = me.user?.role === 'owner' || me.user?.role === 'platform_admin';
+  const { data: numbers } = useSessions();
+  const accounts = messagingAccounts(numbers?.items);
 
   if (loading && !data) return <Loading />;
   if (!data) return <ErrorNote error={error} />;
@@ -366,6 +369,8 @@ export function AccountPage() {
           )}
         </div>
       </Card>
+
+      {accounts.length > 0 && <MetaBillingCard accounts={accounts} />}
 
       <div className="grid cols-2">
         <TeamCard users={data.users} isOwner={isOwner} myId={me.user?.id ?? null} onChanged={() => void reload()} onSecret={setSecret} />

@@ -5,6 +5,7 @@ import { IconPlus, IconRefresh } from '../components/icons';
 import { useSessions } from '../components/pickers';
 import { formatNumber, relativeTime } from '../format';
 import { OfficialConnectModal, OfficialTemplatesModal } from '../components/official';
+import { MetaBillingButton, messagingAccounts } from '../components/meta-billing';
 
 const QUALITY: Record<string, { label: string; tone: 'green' | 'amber' | 'red' }> = {
   GREEN: { label: 'High', tone: 'green' },
@@ -296,6 +297,10 @@ export function NumbersPage() {
                       <dd>{quality ? <Badge tone={quality.tone}>{quality.label}</Badge> : 'Not rated yet'}</dd>
                       <dt>Replies &amp; receipts</dt>
                       <dd>{s.official?.webhookSeenAt ? `Receiving (last ${relativeTime(s.official.webhookSeenAt)})` : 'Nothing received yet: check the webhook (step 5)'}</dd>
+                      <dt>Message charges</dt>
+                      <dd>
+                        Paid to Meta from your Meta account · <MetaBillingButton accounts={messagingAccounts([s])} />
+                      </dd>
                     </dl>
                     {s.hold && <Callout tone="warn">Paused until {new Date(s.hold.until).toLocaleTimeString()}: {s.hold.reason}</Callout>}
                     {s.lastError && <p className="small error-text">{s.lastError}</p>}
