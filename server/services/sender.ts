@@ -41,7 +41,7 @@ export class Sender {
   }
 
   /** Send a Meta-approved template (official numbers only). */
-  sendTemplate(sessionId: string, chatId: string, choice: TemplateChoice, value: (key: string) => string): Promise<SentMessage & { text: string }> {
+  sendTemplate(sessionId: string, chatId: string, choice: TemplateChoice, value: (key: string) => string): Promise<SentMessage & { text: string; mediaId: number | null }> {
     if (!this.official?.isOfficial(sessionId)) throw new HttpError(400, 'Meta templates can only be sent from an official WhatsApp number');
     return this.official.sendTemplate(sessionId, chatId, choice, value);
   }

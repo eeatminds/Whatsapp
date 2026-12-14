@@ -47,16 +47,16 @@ function demoVoice(): string {
   return wav.toString('base64');
 }
 
-/** A small PNG "photo" (a cup on a warm background) for the Inbox demo. */
-function demoPhoto(): string {
-  const w = 360;
-  const h = 240;
+/** A small PNG "photo" (a cup on a warm background) for the Inbox demo; square when h = w. */
+function demoPhoto(w = 360, h = 240): string {
+  const cx = w / 2;
+  const cy = h - 105;
   const raw = Buffer.alloc((w * 3 + 1) * h);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const o = y * (w * 3 + 1) + 1 + x * 3;
-      const cup = (x - 180) ** 2 / 70 ** 2 + (y - 135) ** 2 / 60 ** 2 < 1 && y > 110;
-      const handle = Math.abs(Math.hypot(x - 255, y - 145) - 22) < 7;
+      const cup = (x - cx) ** 2 / 70 ** 2 + (y - cy) ** 2 / 60 ** 2 < 1 && y > cy - 25;
+      const handle = Math.abs(Math.hypot(x - cx - 75, y - cy - 10) - 22) < 7;
       const [r, g, b] = cup || handle ? [250, 246, 238] : [196 - y / 6, 120 - y / 8, 60 + x / 12];
       raw[o] = r;
       raw[o + 1] = g;
@@ -156,6 +156,20 @@ async function main(): Promise<void> {
       ],
     },
     {
+      // Made in Meta's own tools: its square example photo is copied in and sent by default.
+      id: '880005',
+      name: 'monsoon_menu',
+      language: 'en',
+      status: 'APPROVED',
+      category: 'MARKETING',
+      quality_score: { score: 'GREEN' },
+      components: [
+        { type: 'HEADER', format: 'IMAGE', example: { header_handle: ['https://scontent.whatsapp.net/v/demo/monsoon-menu.png'] } },
+        { type: 'BODY', text: 'Hi {{1}} ☔ Rainy days call for ginger chai. Here is our monsoon menu!', example: { body_text: [['Priya']] } },
+        { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Stop promotions' }] },
+      ],
+    },
+    {
       id: '880003',
       name: 'order_shipped',
       language: 'hi',
@@ -164,6 +178,7 @@ async function main(): Promise<void> {
       components: [{ type: 'BODY', text: 'नमस्ते {{1}}, आपका ऑर्डर {{2}} भेज दिया गया है।' }],
     },
   ]);
+  meta.examples.set('https://scontent.whatsapp.net/v/demo/monsoon-menu.png', { data: Buffer.from(demoPhoto(360, 360), 'base64'), mimetype: 'image/png' });
   const platform = new Platform({
     config,
     meta,

@@ -768,7 +768,7 @@ export class CampaignsService {
       this.assertSendable({ variants: [variant] }, sessionId);
       sent = await this.sender.sendTemplate(sessionId, chatId, variant.template!, this.templateValues(variant, contact, { ...campaign, sessionId }, null));
       text = sent.text;
-      mediaId = variant.template!.headerMediaId ?? null;
+      mediaId = sent.mediaId;
     } else {
       if (!variant.body.trim() && !variant.mediaId) throw badRequest('Write a message first: Meta templates only work with official numbers');
       text = this.render(campaign, variant, contact, null);

@@ -437,7 +437,10 @@ export function CampaignEditorPage() {
             {official ? (
               previewTemplate && variant.template ? (
                 <TemplatePreview
-                  model={previewOfTemplate(previewTemplate, withSampleContact(variant.template.params), { header: variant.template.headerMediaId, cards: variant.template.cardMediaIds })}
+                  model={previewOfTemplate(previewTemplate, withSampleContact(variant.template.params), {
+                    header: variant.template.headerMediaId || previewTemplate.exampleMedia?.header,
+                    cards: previewTemplate.cards.map((_c, i) => variant.template?.cardMediaIds?.[i] || previewTemplate.exampleMedia?.cards[i] || null),
+                  })}
                 />
               ) : (
                 <p className="secondary small">Choose a template to see a preview.</p>

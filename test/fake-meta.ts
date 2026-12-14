@@ -13,6 +13,9 @@ export class FakeMeta implements MetaApi {
   readonly edits: Array<{ templateId: string; changes: Record<string, any> }> = [];
   readonly deleted: Array<{ wabaId: string; name: string; templateId: string | null }> = [];
   readonly samples: Array<{ appId: string; filename: string; mimetype: string; size: number }> = [];
+  /** Example files a template was approved with, by link (as Meta's content servers serve them). */
+  readonly examples = new Map<string, { data: Buffer; mimetype: string }>();
+  readonly downloads: string[] = [];
   /** Next template submission is refused with this message (Meta error 100). */
   rejectNextTemplate: string | null = null;
   private counter = 0;
@@ -103,6 +106,13 @@ export class FakeMeta implements MetaApi {
   async uploadSample(token: string, appId: string, file: { data: Buffer; mimetype: string; filename: string }): Promise<string> {
     this.samples.push({ appId, filename: file.filename, mimetype: file.mimetype, size: file.data.length });
     return `4::sample-${this.samples.length}`;
+  }
+
+  async downloadExample(url: string): Promise<{ data: Buffer; mimetype: string }> {
+    this.downloads.push(url);
+    const file = this.examples.get(url);
+    if (!file) throw new MetaError(404, 'Meta did not return the template example (HTTP 404)');
+    return file;
   }
 
   /** Meta finishing a review: what its template list (and webhook) then says. */

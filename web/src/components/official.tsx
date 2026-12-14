@@ -31,6 +31,11 @@ export function youtubeId(url: string | null | undefined): string | null {
   }
 }
 
+/** "photo", "video" or "PDF", for a template's media header. */
+function kindWord(format: string): string {
+  return format === 'IMAGE' ? 'photo' : format === 'VIDEO' ? 'video' : 'PDF';
+}
+
 function Ext({ href, children }: { href: string; children: ReactNode }) {
   return (
     <a href={href} target="_blank" rel="noopener noreferrer">
@@ -477,9 +482,26 @@ export function TemplatePicker({ sessionId, value, onChange }: { sessionId: stri
       {current && value && (
         <>
           {mediaHeader && (
-            <Field label={`Header ${current.headerFormat.toLowerCase()}`} hint={current.headerFormat === 'IMAGE' ? 'JPG or PNG.' : undefined}>
+            <Field
+              label={`Header ${current.headerFormat.toLowerCase()}`}
+              hint={
+                current.headerFormat === 'IMAGE'
+                  ? 'JPG or PNG. Square and wide photos both work. In the chat WhatsApp may trim a square photo a little; customers see all of it when they tap it.'
+                  : undefined
+              }
+            >
               {value.headerMediaId ? (
                 <AttachedMedia mediaId={value.headerMediaId} onRemove={() => onChange({ ...value, headerMediaId: null })} />
+              ) : current.exampleMedia?.header ? (
+                <div className="stack tight">
+                  <AttachedMedia mediaId={current.exampleMedia.header} />
+                  <span className="small secondary">
+                    The template's own {kindWord(current.headerFormat)} is sent.{' '}
+                    <button type="button" className="link-button" onClick={() => setPicking('header')}>
+                      Use a different {kindWord(current.headerFormat)}
+                    </button>
+                  </span>
+                </div>
               ) : (
                 <div>
                   <Button size="sm" onClick={() => setPicking('header')}>
@@ -533,6 +555,7 @@ export function TemplatePicker({ sessionId, value, onChange }: { sessionId: stri
               <div className="stack tight">
                 {current.cards.map((card, i) => {
                   const id = value.cardMediaIds?.[i] ?? null;
+                  const own = current.exampleMedia?.cards[i] ?? null;
                   return (
                     <div key={i} className="row" style={{ gap: 8 }}>
                       <span className="small secondary" style={{ width: 54 }}>
@@ -543,6 +566,13 @@ export function TemplatePicker({ sessionId, value, onChange }: { sessionId: stri
                           mediaId={id}
                           onRemove={() => onChange({ ...value, cardMediaIds: current.cards.map((_c, j) => (j === i ? null : (value.cardMediaIds?.[j] ?? null))) })}
                         />
+                      ) : own ? (
+                        <div className="stack tight">
+                          <AttachedMedia mediaId={own} />
+                          <button type="button" className="link-button small" style={{ alignSelf: 'flex-start' }} onClick={() => setPicking(i)}>
+                            Use a different {card.headerFormat === 'VIDEO' ? 'video' : 'photo'}
+                          </button>
+                        </div>
                       ) : (
                         <Button size="sm" onClick={() => setPicking(i)}>
                           Choose {card.headerFormat === 'VIDEO' ? 'video' : 'photo'}
