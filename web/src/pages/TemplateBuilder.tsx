@@ -611,8 +611,8 @@ export function TemplateBuilderPage() {
                     </div>
                   )}
                   <span className="hint">
-                    {draft.header.type === 'image' ? 'JPG or PNG, up to 5 MB.' : draft.header.type === 'video' ? 'MP4, up to 16 MB.' : 'PDF, up to 100 MB.'} Meta reviews this example; each campaign can send a
-                    different one.
+                    {draft.header.type === 'image' ? 'JPG or PNG, up to 5 MB. Square and wide photos both work.' : draft.header.type === 'video' ? 'MP4, up to 16 MB.' : 'PDF, up to 100 MB.'} Meta
+                    reviews this example, and campaigns send it unless you choose a different one.
                   </span>
                 </div>
               )}

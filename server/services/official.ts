@@ -147,6 +147,37 @@ interface TemplateRow {
   status_note: string | null;
   quality: string | null;
   updated_at: string | null;
+  example_media: string | null;
+}
+
+type ExampleMedia = { header: number | null; cards: Array<number | null> };
+
+/** Downloading examples is spread over syncs, so one sync of a big template list stays quick. */
+const EXAMPLES_PER_SYNC = 10;
+const EXAMPLE_EXT: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'video/mp4': '.mp4', 'application/pdf': '.pdf' };
+
+/** The file type from its first bytes, for when Meta's servers send a generic content type. */
+function sniffMimetype(data: Buffer, given: string): string {
+  if (EXAMPLE_EXT[given]) return given;
+  if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg';
+  if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (data.subarray(0, 4).toString('latin1') === 'RIFF' && data.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  if (data.subarray(4, 8).toString('latin1') === 'ftyp') return 'video/mp4';
+  if (data.subarray(0, 5).toString('latin1') === '%PDF-') return 'application/pdf';
+  return given;
+}
+
+/** The example links of a template's media header and of each carousel card, as Meta lists them. */
+function exampleLinks(components: MetaTemplateComponent[]): { header: string | null; cards: Array<string | null> } {
+  const link = (parts: MetaTemplateComponent[] | undefined) => {
+    const header = parts?.find(c => c.type?.toUpperCase() === 'HEADER');
+    if (!header || !['IMAGE', 'VIDEO', 'DOCUMENT'].includes(String(header.format ?? '').toUpperCase())) return null;
+    const handles = (header.example as { header_handle?: unknown } | undefined)?.header_handle;
+    const first = Array.isArray(handles) ? handles[0] : null;
+    return typeof first === 'string' && first.startsWith('https://') ? first : null;
+  };
+  const carousel = components.find(c => c.type?.toUpperCase() === 'CAROUSEL');
+  return { header: link(components), cards: (carousel?.cards ?? []).map(card => link(card.components)) };
 }
 
 /** A template status change from Meta's message_template_status_update webhook. */
@@ -491,6 +522,7 @@ export class OfficialNumbersService {
       // Anything Meta no longer lists was deleted there (drafts only exist here).
       this.core.db.run("DELETE FROM official_templates WHERE waba_id = ? AND synced_at <> ? AND status <> 'DRAFT'", row.waba_id, now);
     });
+    await this.keepExamples(row);
     return this.templates(id);
   }
 
@@ -692,6 +724,58 @@ export class OfficialNumbersService {
     return this.core.config.publicUrl ? `${this.core.config.publicUrl}/r/` : null;
   }
 
+  /** The template's own photo, video or PDF (header and cards) that is still in the media library. */
+  private exampleMedia(row: TemplateRow, fromDraft: ExampleMedia | null): ExampleMedia | null {
+    const stored = fromDraft ?? parseJson<ExampleMedia | null>(row.example_media, null);
+    if (!stored) return null;
+    const keep = (id: number | null | undefined) => (id && this.media.exists(id) ? id : null);
+    return { header: keep(stored.header), cards: (stored.cards ?? []).map(keep) };
+  }
+
+  /**
+   * Templates made in Meta's own tools come with the photo (or video, PDF) they were approved with,
+   * but only as a link on Meta's servers. A copy goes into the media library once, so campaigns and
+   * follow-ups send it by default. Best effort: anything that fails is tried again on the next sync.
+   */
+  private async keepExamples(row: OfficialRow): Promise<void> {
+    const templates = this.core.db.all<TemplateRow>("SELECT * FROM official_templates WHERE waba_id = ? AND draft IS NULL AND status = 'APPROVED'", row.waba_id);
+    let budget = EXAMPLES_PER_SYNC;
+    for (const template of templates) {
+      if (budget <= 0) return;
+      const links = exampleLinks(parseJson<MetaTemplateComponent[]>(template.components, []));
+      if (!links.header && !links.cards.some(Boolean)) continue;
+      const have = this.exampleMedia(template, null) ?? { header: null, cards: [] };
+      const next: ExampleMedia = { header: have.header, cards: links.cards.map((_link, i) => have.cards[i] ?? null) };
+      const fetchOne = async (url: string | null, current: number | null, label: string): Promise<number | null> => {
+        if (current || !url || budget <= 0) return current;
+        budget--;
+        try {
+          const file = await this.core.meta.downloadExample(url);
+          const mimetype = sniffMimetype(file.data, file.mimetype);
+          const saved = await this.media.upload({ filename: `${label}${EXAMPLE_EXT[mimetype] ?? ''}`, mimetype, base64: file.data.toString('base64') });
+          return saved.id;
+        } catch {
+          return null;
+        }
+      };
+      next.header = await fetchOne(links.header, next.header, `Template ${template.name}`);
+      for (const [i, url] of links.cards.entries()) next.cards[i] = await fetchOne(url, next.cards[i], `Template ${template.name} card ${i + 1}`);
+      const json = JSON.stringify(next);
+      if (json !== template.example_media) this.core.db.run('UPDATE official_templates SET example_media = ? WHERE id = ?', json, template.id);
+    }
+  }
+
+  /** The choice with the template's own photo, video or PDF filled in wherever none was chosen. */
+  private withDefaultMedia(template: OfficialTemplate, choice: TemplateChoice): TemplateChoice {
+    const example = template.exampleMedia;
+    if (!example) return choice;
+    return {
+      ...choice,
+      headerMediaId: choice.headerMediaId || example.header || null,
+      cardMediaIds: template.cards.map((_card, i) => choice.cardMediaIds?.[i] || example.cards[i] || null),
+    };
+  }
+
   private toTemplate(row: TemplateRow): OfficialTemplate {
     const shape = describeTemplate(parseJson<MetaTemplateComponent[]>(row.components, []), row.category);
     const prefix = this.trackingPrefix();
@@ -734,7 +818,7 @@ export class OfficialNumbersService {
     return {
       id: row.id,
       examples,
-      exampleMedia: draft ? { header: draft.header.mediaId, cards: draft.cards.map(c => c.mediaId) } : null,
+      exampleMedia: this.exampleMedia(row, draft ? { header: draft.header.mediaId, cards: draft.cards.map(c => c.mediaId) } : null),
       name: row.name,
       language: row.language,
       status: row.status,
@@ -826,6 +910,7 @@ export class OfficialNumbersService {
     if (template.status !== 'APPROVED') return `Template “${choice.name}” is ${template.status.toLowerCase().replace(/_/g, ' ')} in Meta, not approved yet`;
     const shape = this.toTemplate(template);
     if (!shape.supported) return shape.reason;
+    choice = this.withDefaultMedia(shape, choice);
     if (['IMAGE', 'VIDEO', 'DOCUMENT'].includes(shape.headerFormat) && !choice.headerMediaId) {
       return `Template “${choice.name}” needs a header ${shape.headerFormat.toLowerCase()}. Choose one.`;
     }
@@ -930,13 +1015,15 @@ export class OfficialNumbersService {
    * An approved template, which may start a conversation at any time. `value(slotKey)` returns the
    * personalized text for each of the template's variables.
    */
-  async sendTemplate(id: string, chatId: string, choice: TemplateChoice, value: (key: string) => string): Promise<SentMessage & { text: string }> {
+  async sendTemplate(id: string, chatId: string, chosen: TemplateChoice, value: (key: string) => string): Promise<SentMessage & { text: string; mediaId: number | null }> {
     const row = this.row(id);
     const to = this.recipient(chatId);
-    const problem = this.choiceProblem(id, choice);
+    const problem = this.choiceProblem(id, chosen);
     // 132001 marks it as a template problem, so a campaign pauses instead of failing every recipient.
     if (problem) throw new MetaError(400, problem, 132001);
-    const template = this.toTemplate(this.templateRow(row, choice)!);
+    const template = this.toTemplate(this.templateRow(row, chosen)!);
+    // No photo chosen: the template's own one goes out.
+    const choice = this.withDefaultMedia(template, chosen);
     const token = this.token(row);
     return this.guard(row, async () => {
       let headerMedia: { kind: 'image' | 'video' | 'document'; id: string; filename?: string } | null = null;
@@ -965,7 +1052,7 @@ export class OfficialNumbersService {
         type: 'template',
         template: { name: template.name, language: { code: template.language }, ...(built.components.length ? { components: built.components } : {}) },
       });
-      return { messageId: result.messageId, type: 'template', text: built.text };
+      return { messageId: result.messageId, type: 'template', text: built.text, mediaId: headerMedia ? (choice.headerMediaId ?? null) : null };
     });
   }
 }

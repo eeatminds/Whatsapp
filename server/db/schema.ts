@@ -520,4 +520,9 @@ export const MIGRATIONS: string[] = [
   DROP TABLE repeat_sign_in;
   ALTER TABLE call_devices ADD COLUMN dialer TEXT;
   `,
+  // 22: templates made in Meta's own tools: the media library ids of the photo, video or PDF they were
+  // approved with (header and each card, as JSON), downloaded once so they are sent by default.
+  `
+  ALTER TABLE official_templates ADD COLUMN example_media TEXT;
+  `,
 ];

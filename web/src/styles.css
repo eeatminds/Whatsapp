@@ -1780,6 +1780,9 @@ table.table {
 .tpl-cards { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-top: 2px; }
 .tpl-card { flex: 0 0 200px; display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: 8px; background: var(--bubble-in); box-shadow: 0 1px 0.5px rgba(0, 0, 0, 0.13); }
 .tpl-card .tpl-media { width: 100%; margin: 0 0 4px; height: 110px; }
+/* Photos keep their own shape (a square photo shows square), up to a sensible height. */
+img.tpl-media { height: auto; max-height: 340px; object-fit: contain; }
+.tpl-card img.tpl-media { height: auto; max-height: 220px; }
 .tpl-card .tpl-button { box-shadow: none; border-top: 1px solid var(--border); border-radius: 0; }
 .tpl-card-body { padding: 2px 6px 6px; font-size: 13.5px; white-space: pre-wrap; }
 .tpl-builder { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 18px; align-items: start; }

@@ -339,7 +339,7 @@ export class Dispatcher {
     const variant = this.deps.campaigns.variantFor(campaign, recipient.variant);
     let text = '';
     let mediaId = variant.mediaId ?? null;
-    let send: () => Promise<SentMessage & { text?: string }>;
+    let send: () => Promise<SentMessage & { text?: string; mediaId?: number | null }>;
     if (this.deps.sender.isOfficial(sessionId)) {
       const choice = variant.template;
       if (!choice) {
@@ -362,6 +362,8 @@ export class Dispatcher {
     try {
       const sent = await send();
       if (sent.text) text = sent.text;
+      // A template sent without a chosen photo went out with its own one.
+      if (sent.mediaId) mediaId = sent.mediaId;
       this.core.db.tx(() => {
         this.deps.campaigns.markSent(recipient.id, sent.messageId);
         this.deps.messages.recordOutbound({
@@ -502,12 +504,12 @@ export class Dispatcher {
     }
     if (!useTemplate) text = sequences.render(sequence, step, contact);
     try {
-      const sent: SentMessage & { text?: string } = useTemplate
+      const sent: SentMessage & { text?: string; mediaId?: number | null } = useTemplate
         ? await this.deps.sender.sendTemplate(sessionId, chatId, step.template!, sequences.templateValues(step, contact))
         : await this.deps.sender.send(sessionId, chatId, { text, mediaId: step.mediaId });
       if (useTemplate) {
         text = sent.text ?? '';
-        mediaId = step.template!.headerMediaId ?? null;
+        mediaId = sent.mediaId ?? null;
       }
       this.core.db.tx(() => {
         this.deps.messages.recordOutbound({

@@ -144,6 +144,23 @@ export interface MetaApi {
   appId(token: string): Promise<string>;
   /** Upload an example image, video or PDF for a template header; returns the handle Meta reviews. */
   uploadSample(token: string, appId: string, file: { data: Buffer; mimetype: string; filename: string }): Promise<string>;
+  /** Download the example photo, video or PDF a template was approved with (a link on Meta's own servers). */
+  downloadExample(url: string): Promise<{ data: Buffer; mimetype: string }>;
+}
+
+/** Meta keeps template examples on its own content servers; nothing else is fetched. */
+const EXAMPLE_HOSTS = ['whatsapp.net', 'fbcdn.net', 'fbsbx.com', 'facebook.com'];
+export const MAX_EXAMPLE_BYTES = 16 * 1024 * 1024;
+
+/** Whether a template example link points at Meta's own servers over https. */
+export function isMetaExampleUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    return parsed.protocol === 'https:' && EXAMPLE_HOSTS.some(h => host === h || host.endsWith(`.${h}`));
+  } catch {
+    return false;
+  }
 }
 
 const numericId = (value: string, label: string): string => {
@@ -205,6 +222,22 @@ export class MetaGraphClient implements MetaApi {
 
   async subscribeApp(token: string, wabaId: string): Promise<void> {
     await this.request(token, 'POST', `${this.base}/${numericId(wabaId, 'WhatsApp Business Account ID')}/subscribed_apps`);
+  }
+
+  async downloadExample(url: string): Promise<{ data: Buffer; mimetype: string }> {
+    if (!isMetaExampleUrl(url)) throw new MetaError(400, 'Template examples are only downloaded from Meta');
+    let response: Response;
+    try {
+      // No token: the link is already signed. No redirects: it must stay on Meta's servers.
+      response = await this.fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(30_000) });
+    } catch (error) {
+      throw new MetaError(0, `Could not download the template example: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!response.ok) throw new MetaError(response.status, `Meta did not return the template example (HTTP ${response.status})`);
+    if (Number(response.headers.get('content-length')) > MAX_EXAMPLE_BYTES) throw new MetaError(413, 'The template example is too large');
+    const data = Buffer.from(await response.arrayBuffer());
+    if (data.length > MAX_EXAMPLE_BYTES) throw new MetaError(413, 'The template example is too large');
+    return { data, mimetype: (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() };
   }
 
   async templates(token: string, wabaId: string): Promise<MetaTemplate[]> {
