@@ -388,7 +388,11 @@ export async function registerApiRoutes(app: FastifyInstance, core: Core, s: Ser
     return s.contacts.setLead(id, request.body, by);
   });
 
-  app.get('/leads/report', async request => s.contacts.leadReport(scoped(request, { ...(request.query as Record<string, unknown>) })));
+  // With the business's extra Leads columns, so callers (who can't read settings) see them too.
+  app.get('/leads/report', async request => ({
+    ...s.contacts.leadReport(scoped(request, { ...(request.query as Record<string, unknown>) })),
+    columns: s.settings.get().leadColumns,
+  }));
 
   /** Who can be given leads: everyone who can sign in to this business. */
   app.get('/team', async () => ({ items: team() }));

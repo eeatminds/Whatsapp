@@ -155,6 +155,8 @@ export interface LeadReport {
   byStage: Record<LeadStage, number>;
   channels: Array<{ key: string; name: string; leads: number } & Record<LeadStage, number>>;
   funnel: Array<{ key: string; label: string; count: number }>;
+  /** Custom fields the business shows as their own columns on the Leads page. */
+  columns: string[];
 }
 
 export interface Paged<T> {
@@ -506,6 +508,8 @@ export interface Settings {
   autoAssign: { enabled: boolean; among: 'all' | 'chosen'; userIds: number[] };
   /** Delete Inbox messages (and their files) older than this many days to save space; 0 keeps them. */
   inboxRetentionDays: number;
+  /** Custom fields shown as their own columns on the Leads page, for everyone (up to 6). */
+  leadColumns: string[];
 }
 
 export interface SystemInfo {

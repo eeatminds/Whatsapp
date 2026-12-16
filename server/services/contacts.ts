@@ -1256,6 +1256,7 @@ export class ContactsService {
     if (to === from) return { renamed: 0 };
     const pf = jsonPath(from);
     const pt = jsonPath(to);
+    this.followLeadColumn(from, to);
     return this.core.db.tx(() => {
       const now = this.now();
       const moved = this.core.db.run(
@@ -1288,6 +1289,14 @@ export class ContactsService {
     });
   }
 
+  /** The Leads page's extra columns follow a renamed field, and drop one that's gone. */
+  private followLeadColumn(from: string, to: string | null): void {
+    const columns = this.settings.get().leadColumns;
+    if (!columns.includes(from)) return;
+    const next = to && !columns.includes(to) ? columns.map(c => (c === from ? to : c)) : columns.filter(c => c !== from);
+    this.settings.update({ leadColumns: next });
+  }
+
   /** Move a custom field into the name or email of contacts that have none, and do so for new leads. */
   moveField(input: unknown): { moved: number; left: number } {
     const { from, to } = z.object({ from: fieldKey, to: z.enum(['name', 'email']) }).parse(input);
@@ -1316,6 +1325,7 @@ export class ContactsService {
   deleteField(input: unknown): { removed: number } {
     const { key, future } = z.object({ key: fieldKey, future: z.boolean().default(true) }).parse(input);
     const path = jsonPath(key);
+    this.followLeadColumn(key, null);
     return this.core.db.tx(() => {
       const removed = this.core.db.run('UPDATE contacts SET attributes = json_remove(attributes, ?), updated_at = ? WHERE json_type(attributes, ?) IS NOT NULL', path, this.now(), path).changes;
       if (future) this.setFieldRule(key, 'ignore');
