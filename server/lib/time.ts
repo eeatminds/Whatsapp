@@ -59,6 +59,12 @@ export function localDateKey(date: Date, timeZone: string): string {
   return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
 }
 
+/** The UTC instant of a wall-clock time in the zone (as a calling service may write it, with no zone). */
+export function zonedTimeToUtc(year: number, month: number, day: number, hour: number, minute: number, second: number, timeZone: string): Date {
+  const guess = Date.UTC(year, month - 1, day, hour, minute, second);
+  return new Date(guess - zoneOffsetMs(new Date(guess), timeZone));
+}
+
 /** The UTC instant at which the local day containing `date` began. */
 export function startOfLocalDay(date: Date, timeZone: string): Date {
   const p = zonedParts(date, timeZone);

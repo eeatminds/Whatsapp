@@ -507,7 +507,8 @@ function Body({ d, period }: { d: DashboardData; period: string }) {
                 </thead>
                 <tbody>
                   {d.team.map(t => {
-                    const app = CALL_APP[t.callApp];
+                    // Calling through a virtual number (Superfone, ...) needs no phone app.
+                    const app = t.service && (t.callApp === 'none' || t.callApp === 'off') ? { label: `✓ ${t.service}`, tone: 'green' } : CALL_APP[t.callApp];
                     return (
                       <tr key={t.userId}>
                         <td>

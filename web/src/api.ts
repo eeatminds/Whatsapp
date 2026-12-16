@@ -575,6 +575,8 @@ export interface DashboardData {
     remarksWithoutCall: number;
     /** off: not in the call app. none: no phone connected. Otherwise the phone's health. */
     callApp: 'off' | 'none' | CallDevice['health'];
+    /** The calling service their calls come from (Superfone, ...), when they call through one. */
+    service: string | null;
   }>;
   setup: {
     sessions: Array<{ id: string; name: string; status: string }>;
@@ -720,7 +722,9 @@ export interface CallRecord {
   answered: boolean;
   recording: 'pending' | 'saved' | 'none' | 'deleted';
   recordingMime: string | null;
+  /** The phone's name, or the calling service's ("Superfone"). */
   device: string;
+  source: 'phone' | 'service';
 }
 
 export interface CallDevice {
@@ -777,6 +781,69 @@ export interface CallsReport {
   tracking: boolean;
   people: CallsReportRow[];
   devices: CallDevice[];
+  /** People whose calls come from a calling service, and when their last one was. */
+  services: Array<{ userId: number; name: string; lastCallAt: string }>;
+}
+
+export type CallProvider = 'superfone' | 'generic';
+
+/** Which field of an "Other service" delivery is which (dotted paths). */
+export interface CallMapping {
+  customer: string;
+  staff?: string | null;
+  staffName?: string | null;
+  startedAt?: string | null;
+  duration?: string | null;
+  direction?: { path: string; incoming: string } | null;
+  answered?: { path: string; values: string } | null;
+  recording?: string | null;
+  callId?: string | null;
+}
+
+export interface CallServiceStaff {
+  id: number;
+  key: string;
+  name: string | null;
+  phone: string | null;
+  userId: number | null;
+  ignored: boolean;
+  calls: number;
+  lastSeenAt: string;
+  waiting: number;
+  leftTeam: boolean;
+}
+
+export interface CallService {
+  id: number;
+  provider: CallProvider;
+  name: string;
+  active: boolean;
+  requireHeader: boolean;
+  url: string | null;
+  header: { name: 'Authorization'; value: string };
+  createdAt: string;
+  lastEventAt: string | null;
+  lastCallAt: string | null;
+  calls7d: number;
+  waiting: number;
+  staff: CallServiceStaff[];
+  mapping: CallMapping | null;
+  sample: Array<{ path: string; value: string }> | null;
+  guess: Partial<CallMapping> | null;
+}
+
+export interface CallServiceEvent {
+  id: number;
+  at: string;
+  kind: 'call' | 'recording' | 'download' | 'other';
+  status: 'saved' | 'updated' | 'duplicate' | 'not_lead' | 'waiting_staff' | 'ignored' | 'unreadable' | 'sample' | 'download' | 'failed' | 'done';
+  detail: string | null;
+  contactId: number | null;
+  contactName: string | null;
+  staffName: string | null;
+  callId: number | null;
+  direction: CallDirection | null;
+  duration: number | null;
 }
 
 export interface CallApp {

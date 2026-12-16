@@ -146,6 +146,8 @@ export async function registerApiRoutes(app: FastifyInstance, core: Core, s: Ser
     // The healthiest of a person's phones speaks for them.
     const rank = { working: 0, quiet: 1, no_call_access: 2, stopped: 3 } as const;
     const members = team();
+    const viaService = new Map<number, string>();
+    for (const x of calls.services) if (!viaService.has(x.userId)) viaService.set(x.userId, x.name);
     const teamRows = members
       .filter(m => m.role === 'caller' || assignment.byUser[m.id] || byPerson.has(m.id))
       .map(m => {
@@ -162,6 +164,8 @@ export async function registerApiRoutes(app: FastifyInstance, core: Core, s: Ser
           talkSeconds: p?.talkSeconds ?? 0,
           remarksWithoutCall: p?.remarksWithoutCall ?? 0,
           callApp: !m.callApp ? ('off' as const) : phones.length ? phones[0].health : ('none' as const),
+          /** The calling service their calls come from (Superfone, ...), when they call through one. */
+          service: viaService.get(m.id) ?? null,
         };
       })
       .sort((a, b) => Number(b.role === 'caller') - Number(a.role === 'caller') || b.leads - a.leads || b.calls - a.calls);
@@ -185,7 +189,8 @@ export async function registerApiRoutes(app: FastifyInstance, core: Core, s: Ser
       setup: {
         sessions: sessions.map(session => ({ id: session.id, name: session.name, status: session.status })),
         autoAssign: s.settings.get().autoAssign.enabled,
-        callApp: { callers: callers.length, connected: callers.filter(c => calls.devices.some(d => d.userId === c.id)).length },
+        // A caller whose calls come from a calling service needs no phone app.
+        callApp: { callers: callers.length, connected: callers.filter(c => calls.devices.some(d => d.userId === c.id) || viaService.has(c.id)).length },
         phonesNeedingHelp: calls.devices.filter(d => d.health === 'stopped' || d.health === 'no_call_access').length,
       },
       gateway: gatewayFor(request),
@@ -582,6 +587,40 @@ export async function registerApiRoutes(app: FastifyInstance, core: Core, s: Ser
     s.calls.revoke(params(idParam, request).id);
     return { ok: true };
   });
+  // ---------------------------------------------------------------- calls from a calling service (virtual numbers)
+  // All the admin's: the link and its secret header are credentials, shown only to them.
+
+  app.get('/call-services', async request => {
+    requireAdmin(request);
+    return { items: s.callServices.list(), available: !!core.config.callHookUrl };
+  });
+  app.post('/call-services', async request => {
+    requireAdmin(request);
+    return { service: s.callServices.create(request.body) };
+  });
+  app.put('/call-services/:id', async request => {
+    requireAdmin(request);
+    return { service: s.callServices.update(params(idParam, request).id, request.body) };
+  });
+  app.post('/call-services/:id/reset', async request => {
+    requireAdmin(request);
+    return { service: s.callServices.resetLink(params(idParam, request).id) };
+  });
+  app.delete('/call-services/:id', async request => {
+    requireAdmin(request);
+    s.callServices.remove(params(idParam, request).id);
+    return { ok: true };
+  });
+  app.put('/call-services/:id/staff/:staffId', async request => {
+    requireAdmin(request);
+    const { id, staffId } = params(z.object({ id: z.coerce.number().int().positive(), staffId: z.coerce.number().int().positive() }), request);
+    return s.callServices.setStaff(id, staffId, request.body);
+  });
+  app.get('/call-services/:id/events', async request => {
+    requireAdmin(request);
+    return s.callServices.events(params(idParam, request).id);
+  });
+
   app.get('/calls', async request => s.calls.list(request.query));
   app.get('/calls/report', async request => s.calls.report(request.query));
 

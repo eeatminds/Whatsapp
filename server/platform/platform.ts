@@ -678,6 +678,7 @@ export class Platform {
       webhookUrl: `${this.config.webhookUrl}/${tenant}`,
       metaWebhookUrl: this.config.metaWebhookUrl ? `${this.config.metaWebhookUrl}/${tenant}` : null,
       leadHookUrl: this.config.leadHookUrl ? `${this.config.leadHookUrl}/${tenant}` : null,
+      callHookUrl: this.config.callHookUrl ? `${this.config.callHookUrl}/${tenant}` : null,
       publicUrl: this.config.publicUrl ? `${this.config.publicUrl}/t/${tenant}` : null,
       apiKey: null,
     };
@@ -704,6 +705,8 @@ export class Platform {
       scope,
       // The business's current, enabled callers — for sharing new leads out between them.
       callers: () => this.users(tenant).filter(u => u.role === 'caller' && !u.disabled).map(u => u.id),
+      // Everyone who can sign in to the business: a calling service's staff are matched to them.
+      team: () => this.users(tenant).filter(u => !u.disabled && u.role !== 'platform_admin').map(u => ({ id: u.id, name: u.name, email: u.email })),
     });
     if (this.starterKit) {
       try {

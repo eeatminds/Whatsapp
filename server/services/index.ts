@@ -20,8 +20,9 @@ import { OfficialNumbersService } from './official.js';
 import { LeadsService } from './leads.js';
 import { ChatMediaService } from './chat-media.js';
 import { CallsService } from './calls.js';
+import { CallServicesService, type TeamPerson } from './call-services.js';
 
-export function createServices(core: Core, options: { random?: () => number; scope?: SessionScope; callers?: () => number[] } = {}) {
+export function createServices(core: Core, options: { random?: () => number; scope?: SessionScope; callers?: () => number[]; team?: () => TeamPerson[] } = {}) {
   const bus = new Bus();
   const settings = new SettingsService(core.db, defaultSettings());
   const tags = new TagsService(core);
@@ -42,9 +43,10 @@ export function createServices(core: Core, options: { random?: () => number; sco
   const inbound = new InboundService(core, settings, contacts, messages, campaigns, autoReplies, outbox, sessions, bus, official, test ? 30 : 15_000);
   const chatMedia = new ChatMediaService(core, messages, sessions);
   const calls = new CallsService(core, settings, contacts);
+  const callServices = new CallServicesService(core, settings, contacts, options.team ?? (() => []));
   const dispatcher = new Dispatcher(
     core,
-    { settings, sessions, campaigns, sequences, messages, outbox, contacts, sender, inbound, autoReplies, chatMedia, official, calls },
+    { settings, sessions, campaigns, sequences, messages, outbox, contacts, sender, inbound, autoReplies, chatMedia, official, calls, callServices },
     options.random,
   );
   const analytics = new AnalyticsService(core, settings, contacts, messages);
@@ -71,6 +73,7 @@ export function createServices(core: Core, options: { random?: () => number; sco
     analytics,
     leads,
     calls,
+    callServices,
   };
 }
 

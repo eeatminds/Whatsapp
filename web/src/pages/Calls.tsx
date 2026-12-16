@@ -16,6 +16,7 @@ import {
 } from '../api';
 import { Badge, Button, Card, Empty, ErrorNote, Field, Loading, PageHeader, Pagination, Segmented, useConfirm, useToast } from '../components/ui';
 import { DIRECTION_LABEL, GetTheApp, PhoneStatus, phoneProblems } from '../components/calls';
+import { CallServicesCard, useCallServices } from '../components/call-services';
 import { formatCallLength, formatDateTime, formatPhone, relativeTime } from '../format';
 import { memberLabel, memberName, useTeam } from '../team';
 import { useSession } from '../session';
@@ -62,7 +63,7 @@ function Recording({ call, keepDays }: { call: CallRecord; keepDays: number | un
       </Button>
     );
   }
-  if (call.recording === 'pending') return <span className="small muted">Waiting for the phone</span>;
+  if (call.recording === 'pending') return <span className="small muted">{call.source === 'service' ? `Waiting for ${call.device}` : 'Waiting for the phone'}</span>;
   if (call.recording === 'deleted') return <span className="small muted">Deleted after {keepDays ?? 30} days</span>;
   return <span className="small muted">{call.answered ? 'No recording' : '—'}</span>;
 }
@@ -80,12 +81,15 @@ function firstLine(message: string): string {
 function CallAppTeam({
   team,
   devices,
+  services,
   app,
   isAdmin,
   onChanged,
 }: {
   team: TeamMember[];
   devices: CallDevice[];
+  /** Calling-service names per person, for people whose calls come from one. */
+  services: Map<number, { name: string; lastCallAt: string }>;
   app: CallApp | undefined;
   isAdmin: boolean;
   onChanged: () => void;
@@ -152,9 +156,14 @@ function CallAppTeam({
             <div key={m.id} className="team-row">
               <div className="stack tight" style={{ flex: '1 1 280px' }}>
                 <strong>{memberLabel(m)}</strong>
+                {services.has(m.id) && (
+                  <span className="small success-text">
+                    📞 Calls from {services.get(m.id)!.name} · last {relativeTime(services.get(m.id)!.lastCallAt)}
+                  </span>
+                )}
                 {!m.callApp ? (
                   <span className="small muted">Not in the call app</span>
-                ) : phones.length === 0 ? (
+                ) : phones.length === 0 && services.has(m.id) ? null : phones.length === 0 ? (
                   <span className={`small ${m.role === 'caller' ? 'error-text' : 'muted'}`}>
                     {m.role === 'caller' ? '⚠️ ' : ''}No phone connected. Install the app and sign in as {m.email}.
                   </span>
@@ -251,14 +260,18 @@ export function CallsPage() {
   });
   const { data: settings, setData: setSettings } = useApi<Settings>('/api/settings');
   const [keepDays, setKeepDays] = useState<string | null>(null);
+  const callServices = useCallServices(isAdmin);
 
   if (!report) return reportError ? <ErrorNote error={reportError} /> : <Loading />;
   const name = (userId: number) => (byId.get(userId) ? memberName(byId.get(userId)!) : 'Someone no longer in the team');
   const phonesOf = (userId: number) => report.devices.filter(d => d.userId === userId);
-  // Everyone with a phone or calls in the period, busiest first.
+  // Where each person's calling-service calls come from (the newest service, if several).
+  const serviceOf = new Map<number, { name: string; lastCallAt: string }>();
+  for (const x of report.services ?? []) if (!serviceOf.has(x.userId)) serviceOf.set(x.userId, { name: x.name, lastCallAt: x.lastCallAt });
+  // Everyone with a phone, a calling service or calls in the period, busiest first.
   const people = [
     ...report.people,
-    ...[...new Set(report.devices.map(d => d.userId))]
+    ...[...new Set([...report.devices.map(d => d.userId), ...serviceOf.keys()])]
       .filter(id => !report.people.some(p => p.userId === id))
       .map(userId => ({
         userId,
@@ -272,11 +285,23 @@ export function CallsPage() {
       })),
   ];
 
-  const problems = phoneProblems(team, report.devices);
+  const problems = phoneProblems(team, report.devices, new Set(serviceOf.keys()));
+  const servicesCard = isAdmin ? (
+    <CallServicesCard
+      team={team}
+      data={callServices.data}
+      error={callServices.error}
+      reload={callServices.reload}
+      onChanged={() => void reloadReport()}
+    />
+  ) : null;
+  // Shown first once a calling service is connected; until then, offered after the phones.
+  const servicesFirst = !!callServices.data?.items.length;
   const teamCard = (
     <CallAppTeam
       team={team}
       devices={report.devices}
+      services={serviceOf}
       app={app}
       isAdmin={isAdmin}
       onChanged={() => {
@@ -288,7 +313,10 @@ export function CallsPage() {
 
   return (
     <div className="page">
-      <PageHeader title="Calls" description="Calls your team makes to leads from their phones: when, how long, and the recording when the phone makes one." />
+      <PageHeader
+        title="Calls"
+        description="Calls your team makes to leads, from their phones or a calling service: when, how long, and the recording when there is one."
+      />
 
       {problems.length > 0 && (
         <div className="callout warn" role="status">
@@ -303,6 +331,8 @@ export function CallsPage() {
         </div>
       )}
 
+      {servicesFirst && servicesCard}
+
       {!report.tracking ? (
         <>
           <Card>
@@ -312,6 +342,7 @@ export function CallsPage() {
             </Empty>
           </Card>
           {teamCard}
+          {!servicesFirst && servicesCard}
           {app && <GetTheApp app={app} />}
         </>
       ) : (
@@ -361,13 +392,18 @@ export function CallsPage() {
                             </button>
                           </td>
                           <td>
+                            {serviceOf.has(p.userId) && (
+                              <div className="small success-text">
+                                📞 {serviceOf.get(p.userId)!.name} · call {relativeTime(serviceOf.get(p.userId)!.lastCallAt)}
+                              </div>
+                            )}
                             {phones.length ? (
                               phones.map(d => (
                                 <div key={d.id}>
                                   <PhoneStatus device={d} short />
                                 </div>
                               ))
-                            ) : (
+                            ) : serviceOf.has(p.userId) ? null : (
                               <span className="small error-text">⚠️ No phone connected</span>
                             )}
                           </td>
@@ -396,7 +432,7 @@ export function CallsPage() {
 
           <Card
             title="Calls"
-            subtitle="Only calls with your leads; every other call on the phones is ignored."
+            subtitle="Only calls with your leads; every other call is ignored."
             bodyClass=""
             actions={
               <select
@@ -457,6 +493,7 @@ export function CallsPage() {
                               <Badge tone={call.answered ? 'green' : call.direction === 'missed' ? 'amber' : undefined}>
                                 {DIRECTION_LABEL[call.direction]}
                               </Badge>
+                              {call.source === 'service' && <span className="call-source">via {call.device}</span>}
                             </td>
                             <td className="num">{call.answered ? formatCallLength(call.duration) : 'Not answered'}</td>
                             <td>
@@ -474,6 +511,7 @@ export function CallsPage() {
           </Card>
 
           {teamCard}
+          {!servicesFirst && servicesCard}
 
           <Card title="Recordings" subtitle="Kept on your server, out of the daily backups, then deleted. Call times and lengths stay.">
             {settings ? (

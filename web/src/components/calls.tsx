@@ -89,14 +89,15 @@ export function PhoneStatus({ device, short }: { device: CallDevice; short?: boo
 }
 
 /** The phones (and people) that need the admin's attention, for the warning at the top of the Calls page. */
-export function phoneProblems(team: TeamMember[], devices: CallDevice[]): Array<{ key: string; text: string }> {
+export function phoneProblems(team: TeamMember[], devices: CallDevice[], viaService: Set<number> = new Set()): Array<{ key: string; text: string }> {
   const out: Array<{ key: string; text: string }> = [];
   for (const m of team) {
     if (!m.callApp) continue;
     const phones = devices.filter(d => d.userId === m.id);
     if (!phones.length) {
-      // Only callers are expected to have the app; the admin and team members may not use it.
-      if (m.role === 'caller')
+      // Only callers are expected to have the app; the admin and team members may not use it. A
+      // caller whose calls come from a calling service needs no phone app.
+      if (m.role === 'caller' && !viaService.has(m.id))
         out.push({
           key: `none-${m.id}`,
           text: `${memberName(m)}: no phone connected`,

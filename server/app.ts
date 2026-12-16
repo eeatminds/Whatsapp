@@ -432,6 +432,52 @@ export async function buildApp(platform: Platform, options: AppOptions = {}): Pr
     });
   });
 
+  // ---------------------------------------------------------------- calls from a calling service (public; the link's token and the secret header are the credentials)
+
+  const callHits = new Map<string, { count: number; resetAt: number }>();
+  const callRateOk = (key: string): boolean => {
+    const now = Date.now();
+    if (callHits.size > 10_000) for (const [k, v] of callHits) if (v.resetAt < now) callHits.delete(k);
+    const entry = callHits.get(key);
+    if (!entry || entry.resetAt < now) {
+      callHits.set(key, { count: 1, resetAt: now + 60_000 });
+      return true;
+    }
+    return ++entry.count <= 300;
+  };
+
+  await app.register(async scope => {
+    // Superfone posts JSON; other services may post url-encoded fields or JSON as text/plain.
+    scope.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 256 * 1024 }, (_req, body, done) => {
+      done(null, Object.fromEntries(new URLSearchParams(String(body))));
+    });
+    scope.addContentTypeParser('text/plain', { parseAs: 'string', bodyLimit: 256 * 1024 }, (_req, body, done) => {
+      try {
+        done(null, JSON.parse(String(body)));
+      } catch {
+        done(null, Object.fromEntries(new URLSearchParams(String(body))));
+      }
+    });
+    scope.post('/hooks/calls/:tenantId/:token', { bodyLimit: 256 * 1024 }, async (request, reply) => {
+      const { tenantId, token } = request.params as { tenantId: string; token: string };
+      const runtime = metaRuntime(tenantId);
+      const service = runtime?.services.callServices.byToken(token) ?? null;
+      if (!runtime || !service) {
+        return reply.status(404).send({ ok: false, error: 'Unknown calls link. It was reset or removed: copy the current one from WA Reach (Calls → Calling service)' });
+      }
+      if (!callRateOk(`${tenantId}:${service.id}`)) return reply.status(429).send({ ok: false, error: 'Too many deliveries at once; try again in a minute' });
+      // The secret header first, so nothing about the link is told to someone without it.
+      if (!runtime.services.callServices.authorized(service, request.headers.authorization)) {
+        return reply.status(401).send({ ok: false, error: 'Missing or wrong Authorization header: copy it again from WA Reach' });
+      }
+      if (!service.active) return reply.status(403).send({ ok: false, error: 'This calls link is switched off in WA Reach' });
+      const result = runtime.services.callServices.receive(service, request.body ?? null);
+      // Answer at once (services expect a reply within seconds); a recording is downloaded afterwards.
+      void runtime.services.callServices.work().catch(error => app.log.warn(`Call recording download failed: ${String(error)}`));
+      return result.ok ? { ok: true, result: result.result } : { ok: false, result: result.result, error: result.error };
+    });
+  });
+
   // ---------------------------------------------------------------- click tracking
 
   const redirect = async (request: FastifyRequest<{ Params: { tenantId: string; code: string; token?: string } }>, reply: FastifyReply) => {
