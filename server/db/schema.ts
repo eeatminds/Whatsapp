@@ -525,4 +525,86 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE official_templates ADD COLUMN example_media TEXT;
   `,
+  // 23: calls from a calling service (virtual numbers such as Superfone), sent by the service itself
+  // to a private link. They sit beside the phone app's calls: a service call has no phone (device),
+  // names the service it came from, and keeps the service's own call id so a delivery sent twice is
+  // stored once. As with the phone app, only calls with a lead's number are kept. Each service's
+  // staff are matched to team members once ("who is who"); calls from staff not matched yet wait.
+  `
+  CREATE TABLE call_services (
+    id INTEGER PRIMARY KEY,
+    provider TEXT NOT NULL CHECK (provider IN ('superfone', 'generic')),
+    name TEXT NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    secret TEXT NOT NULL,
+    require_header INTEGER NOT NULL DEFAULT 1,
+    mapping TEXT,
+    sample TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_event_at TEXT,
+    last_call_at TEXT,
+    removed_at TEXT
+  );
+
+  CREATE TABLE call_service_staff (
+    id INTEGER PRIMARY KEY,
+    service_id INTEGER NOT NULL REFERENCES call_services (id) ON DELETE CASCADE,
+    staff_key TEXT NOT NULL,
+    staff_name TEXT,
+    staff_phone TEXT,
+    user_id INTEGER,
+    ignored INTEGER NOT NULL DEFAULT 0,
+    calls_seen INTEGER NOT NULL DEFAULT 0,
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    UNIQUE (service_id, staff_key)
+  );
+
+  CREATE TABLE call_service_events (
+    id INTEGER PRIMARY KEY,
+    service_id INTEGER NOT NULL REFERENCES call_services (id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    external_id TEXT,
+    staff_key TEXT,
+    contact_id INTEGER REFERENCES contacts (id) ON DELETE SET NULL,
+    status TEXT NOT NULL,
+    detail TEXT,
+    payload TEXT,
+    call_id INTEGER,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    received_at TEXT NOT NULL
+  );
+  CREATE INDEX call_service_events_service ON call_service_events (service_id, received_at);
+  CREATE INDEX call_service_events_status ON call_service_events (status, service_id);
+
+  CREATE TABLE calls_new (
+    id INTEGER PRIMARY KEY,
+    device_id INTEGER REFERENCES call_devices (id),
+    user_id INTEGER NOT NULL,
+    contact_id INTEGER REFERENCES contacts (id) ON DELETE SET NULL,
+    phone TEXT NOT NULL,
+    direction TEXT NOT NULL CHECK (direction IN ('outgoing', 'incoming', 'missed', 'rejected')),
+    started_at TEXT NOT NULL,
+    duration INTEGER NOT NULL DEFAULT 0,
+    recording_status TEXT NOT NULL DEFAULT 'pending' CHECK (recording_status IN ('pending', 'saved', 'none', 'deleted')),
+    recording_file TEXT,
+    recording_mime TEXT,
+    recording_size INTEGER,
+    created_at TEXT NOT NULL,
+    service_id INTEGER REFERENCES call_services (id),
+    external_id TEXT,
+    staff_key TEXT,
+    UNIQUE (user_id, phone, started_at)
+  );
+  INSERT INTO calls_new (id, device_id, user_id, contact_id, phone, direction, started_at, duration, recording_status, recording_file, recording_mime, recording_size, created_at)
+    SELECT id, device_id, user_id, contact_id, phone, direction, started_at, duration, recording_status, recording_file, recording_mime, recording_size, created_at FROM calls;
+  DROP TABLE calls;
+  ALTER TABLE calls_new RENAME TO calls;
+  CREATE INDEX calls_contact ON calls (contact_id, started_at);
+  CREATE INDEX calls_user ON calls (user_id, started_at);
+  CREATE INDEX calls_started ON calls (started_at);
+  CREATE UNIQUE INDEX calls_external ON calls (service_id, external_id) WHERE external_id IS NOT NULL;
+  `,
 ];

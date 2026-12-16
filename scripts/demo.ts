@@ -423,6 +423,51 @@ async function main(): Promise<void> {
   // A team member the admin took out of the call app.
   const farah = platform.addUser(chai.tenant.id, { email: 'farah@chaico.demo', name: 'Farah', role: 'caller', password: DEMO_PASSWORD }).user;
   platform.updateTeamMember(chai.tenant.id, farah.id, { callApp: false });
+  // Rajesh calls through a virtual number (Superfone), not the phone app: Superfone sends his calls.
+  const rajesh = platform.addUser(chai.tenant.id, { email: 'rajesh@chaico.demo', name: 'Rajesh Kumar', role: 'caller', password: DEMO_PASSWORD }).user;
+  const rajeshLeads = leadIds.filter((_, i) => i % 5 === 4).slice(0, 4);
+  s.contacts.assign(rajeshLeads, rajesh.id);
+  const superfone = s.callServices.create({ provider: 'superfone' });
+  const superfoneRow = s.callServices.byToken(superfone.url!.split('/').pop()!)!;
+  runtime.core.db.run('UPDATE call_services SET created_at = ? WHERE id = ?', new Date(Date.now() - 6 * 86_400_000).toISOString(), superfone.id);
+  s.callServices.fetchRecording = async () => tone(3);
+  const leadPhone = (id: number) => `+${runtime.core.db.get<{ phone: string }>('SELECT phone FROM contacts WHERE id = ?', id)!.phone}`;
+  const superfoneCall = (n: number, lead: number, minutesAgo: number, extra: Record<string, unknown> = {}) => {
+    const start = Date.now() - minutesAgo * 60_000;
+    const talk = (extra.cdr_duration as number | undefined) ?? 60 + n * 47;
+    return {
+      event: 'ALL_CALLS',
+      cdr_uuid: `demo-sf-${n}`,
+      cdr_call_type: 'OUTBOUND',
+      cdr_phone: leadPhone(lead),
+      staff_first_name: 'Rajesh',
+      staff_last_name: 'Kumar',
+      staff_phone: '+919845011223',
+      cdr_start: new Date(start).toISOString(),
+      cdr_answer: talk ? new Date(start + 9000).toISOString() : null,
+      cdr_end: new Date(start + 9000 + talk * 1000).toISOString(),
+      cdr_duration: talk,
+      cdr_disposition: talk ? 'ANSWER' : 'NOANSWER',
+      ...extra,
+    };
+  };
+  const sfCalls = [
+    superfoneCall(1, rajeshLeads[0], 26 * 60),
+    superfoneCall(2, rajeshLeads[1], 5 * 60),
+    superfoneCall(3, rajeshLeads[2], 95),
+    superfoneCall(4, rajeshLeads[3], 12),
+    // A missed call nobody picked up: it's Rajesh's lead, so it's his to call back.
+    superfoneCall(5, rajeshLeads[1], 40, { event: 'MISSED_CALL', cdr_call_type: 'INBOUND', staff_first_name: null, staff_last_name: null, staff_phone: null, cdr_duration: 0 }),
+    // The front desk's Superfone login isn't anyone in WA Reach yet: the admin says who it is.
+    superfoneCall(6, leadIds[1], 30, { staff_first_name: 'Front', staff_last_name: 'desk', staff_phone: '+919429692788' }),
+    // Someone who isn't a lead: nothing about it is kept.
+    superfoneCall(7, leadIds[0], 20, { cdr_phone: '+919811122233' }),
+  ];
+  for (const call of sfCalls) s.callServices.receive(superfoneRow, call);
+  for (const n of [1, 2, 3, 4]) {
+    s.callServices.receive(superfoneRow, { ...sfCalls[n - 1], event: 'CDR_RECORDING_AVAILABLE', cdr_recording_url: `https://recordings.example.com/demo-${n}.wav`, cdr_recording_status: 'OK' });
+  }
+  await s.callServices.work();
   // Someone new writes in: Inbox only until the business adds them.
   offset = -20 * 60_000;
   await s.inbound.handle({

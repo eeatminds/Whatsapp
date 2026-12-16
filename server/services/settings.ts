@@ -74,6 +74,11 @@ export const settingsSchema = z.object({
    * space. 0 keeps them forever. Contacts, leads, remarks and call records are always kept.
    */
   inboxRetentionDays: z.number().int().min(0).max(3650),
+  /**
+   * Custom fields shown as their own columns on the Leads page, for everyone in the business
+   * (callers too): e.g. the course a lead asked about. Chosen by the business; up to 6.
+   */
+  leadColumns: z.array(z.string().regex(/^[a-z0-9_]{1,64}$/, 'Unknown field')).max(6, 'Choose up to 6 columns'),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;
@@ -108,6 +113,7 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): Settings 
     autoAssign: { enabled: false, among: 'all', userIds: [] },
     // On by default at 30 days to keep hosting space in check; contacts and leads are never touched.
     inboxRetentionDays: 30,
+    leadColumns: [],
   };
 }
 

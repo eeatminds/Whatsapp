@@ -18,11 +18,11 @@ import {
 import { LeadCallCell } from '../components/calls';
 import { useSession } from '../session';
 import { isCaller, memberLabel, memberName, useTeam } from '../team';
-import { Button, Callout, Card, Empty, ErrorNote, Loading, PageHeader, Pagination, Segmented, TagChip, useToast } from '../components/ui';
+import { Button, Callout, Card, Empty, ErrorNote, Loading, Modal, PageHeader, Pagination, Segmented, TagChip, useToast } from '../components/ui';
 import { Funnel } from '../components/charts';
-import { AddedAt } from './ContactColumns';
+import { AddedAt, fieldLabel } from './ContactColumns';
 import { OriginSelect, type Origin } from '../country';
-import { IconDownload, IconSearch } from '../components/icons';
+import { IconDownload, IconSearch, IconTable } from '../components/icons';
 import { displayName, formatDateTime, formatNumber, formatPhone, percent, relativeTime } from '../format';
 
 type Preset = '7' | '30' | '90' | 'month' | 'all' | 'custom';
@@ -139,15 +139,111 @@ function AssigneeSelect({ contact, team, onSaved }: { contact: Contact; team: Te
 }
 
 /** A few of the lead's own details (pincode, city, requirement…) so a caller knows who they are calling. */
-function LeadDetails({ contact }: { contact: Contact }) {
+function LeadDetails({ contact, hide }: { contact: Contact; hide: string[] }) {
   const entries = Object.entries(contact.attributes)
-    .filter(([key, value]) => key !== 'sheet_tab' && value.trim())
+    .filter(([key, value]) => key !== 'sheet_tab' && !hide.includes(key) && value.trim())
     .slice(0, 4);
   if (entries.length === 0) return null;
   return (
     <div className="small muted" style={{ marginTop: 2 }}>
       {entries.map(([key, value]) => `${key.replace(/_/g, ' ')}: ${value.length > 60 ? `${value.slice(0, 60)}…` : value}`).join(' · ')}
     </div>
+  );
+}
+
+const MAX_LEAD_COLUMNS = 6;
+
+/**
+ * Which of the business's own fields (course, budget, city...) get a column on the Leads page.
+ * The choice is the business's, so everyone sees the same columns, callers included.
+ */
+function LeadColumnsButton({ columns, onSaved }: { columns: string[]; onSaved: () => void }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [chosen, setChosen] = useState<string[]>(columns);
+  const [busy, setBusy] = useState(false);
+  const { data, error } = useApi<{ fields: Array<{ key: string; count: number; sample: string | null }> }>(open ? '/api/contacts/fields' : null);
+  const fields = data?.fields ?? [];
+  // A chosen field no contact has any more still shows, so it can be unticked.
+  const keys = [...fields.map(f => f.key), ...chosen.filter(k => !fields.some(f => f.key === k))];
+  const toggle = (key: string, on: boolean) => setChosen(prev => (on ? [...prev, key] : prev.filter(k => k !== key)));
+  const save = async () => {
+    setBusy(true);
+    try {
+      await put('/api/settings', { leadColumns: chosen });
+      toast.success(chosen.length ? 'Columns saved. Everyone in your team sees them, callers too.' : 'Extra columns removed');
+      setOpen(false);
+      onSaved();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button
+        size="sm"
+        icon={<IconTable size={14} />}
+        onClick={() => {
+          setChosen(columns);
+          setOpen(true);
+        }}
+      >
+        Columns{columns.length ? ` (${columns.length})` : ''}
+      </Button>
+      {open && (
+        <Modal
+          title="Extra columns on the Leads page"
+          onClose={() => setOpen(false)}
+          footer={
+            <>
+              <Button onClick={() => setOpen(false)}>Cancel</Button>
+              <Button variant="primary" loading={busy} onClick={() => void save()}>
+                Save
+              </Button>
+            </>
+          }
+        >
+          <div className="stack">
+            <p className="secondary" style={{ margin: 0 }}>
+              Show your own details as columns, like the course a lead asked about. Everyone in your team sees the same columns, callers too. Up to{' '}
+              {MAX_LEAD_COLUMNS}.
+            </p>
+            <ErrorNote error={error} />
+            {!data && !error ? (
+              <Loading />
+            ) : keys.length === 0 ? (
+              <p className="muted" style={{ margin: 0 }}>
+                Your leads have no extra details yet. They come from the columns of your Google Sheet, website form or imported list.
+              </p>
+            ) : (
+              <div className="stack tight">
+                {keys.map(key => {
+                  const field = fields.find(f => f.key === key);
+                  const on = chosen.includes(key);
+                  return (
+                    <label key={key} className={`option-card ${on ? 'selected' : ''}`} style={{ alignItems: 'center' }}>
+                      <input type="checkbox" checked={on} disabled={!on && chosen.length >= MAX_LEAD_COLUMNS} onChange={e => toggle(key, e.target.checked)} />
+                      <span className="stack tight" style={{ minWidth: 0 }}>
+                        <strong>{fieldLabel(key)}</strong>
+                        <span className="small muted">
+                          {field ? `${formatNumber(field.count)} lead${field.count === 1 ? '' : 's'}` : 'No leads have it now'}
+                          {field?.sample ? ` · e.g. ${field.sample}` : ''}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+            <p className="hint" style={{ margin: 0 }}>
+              To rename a detail (for example "course_interested" to "course"), use Contacts → Columns → Manage custom fields.
+            </p>
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }
 
@@ -411,6 +507,7 @@ export function LeadsPage() {
   };
 
   if (reportLoading && !report) return <Loading />;
+  const extraColumns = report?.columns ?? [];
   const channelName = channel ? (report?.channels.find(c => c.key === channel)?.name ?? 'this channel') : null;
 
   return (
@@ -502,6 +599,7 @@ export function LeadsPage() {
               </select>
             )}
           </div>
+          {!caller && <LeadColumnsButton columns={extraColumns} onSaved={() => void reloadReport()} />}
           <span className="small muted nowrap">
             {list ? `${formatNumber(list.total)} lead${list.total === 1 ? '' : 's'}` : ''}
             {channelName ? ` from ${channelName}` : ''}
@@ -573,6 +671,9 @@ export function LeadsPage() {
                         </th>
                       )}
                       <th>Lead</th>
+                      {extraColumns.map(key => (
+                        <th key={key}>{fieldLabel(key)}</th>
+                      ))}
                       <th>Channel</th>
                       {!caller && team.length > 0 && <th>Given to</th>}
                       {tracking && <th>Calls</th>}
@@ -598,7 +699,7 @@ export function LeadsPage() {
                             </Link>
                           )}
                           <div className="small muted mono">{formatPhone(c.phone)}</div>
-                          {caller && <LeadDetails contact={c} />}
+                          {caller && <LeadDetails contact={c} hide={extraColumns} />}
                           {caller && <ContactLinks phone={c.phone} />}
                           {c.tags.length > 0 && (
                             <div className="row wrap" style={{ gap: 4, marginTop: 4 }}>
@@ -608,6 +709,14 @@ export function LeadsPage() {
                             </div>
                           )}
                         </td>
+                        {extraColumns.map(key => {
+                          const value = c.attributes[key]?.trim();
+                          return (
+                            <td key={key} className="small lead-extra" title={value && value.length > 80 ? value : undefined}>
+                              {value ? (value.length > 80 ? `${value.slice(0, 80)}…` : value) : <span className="muted">—</span>}
+                            </td>
+                          );
+                        })}
                         <td className="secondary small">{c.channel}</td>
                         {!caller && team.length > 0 && (
                           <td>

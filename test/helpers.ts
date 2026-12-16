@@ -66,6 +66,7 @@ export async function createTestEnv(
     webhookUrl: 'http://wa-reach.test/webhooks/openwa',
     metaWebhookUrl: options.publicUrl === null ? null : `${options.publicUrl ?? 'https://reach.example.com'}/webhooks/meta`,
     leadHookUrl: options.publicUrl === null ? null : `${options.publicUrl ?? 'https://reach.example.com'}/hooks/leads`,
+    callHookUrl: options.publicUrl === null ? null : `${options.publicUrl ?? 'https://reach.example.com'}/hooks/calls`,
     publicUrl: options.publicUrl === undefined ? 'https://reach.example.com' : options.publicUrl,
     adminEmail: 'admin@example.com',
     adminPassword: 'correct-horse-battery',

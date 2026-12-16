@@ -10,6 +10,7 @@ import type { SequencesService, EnrollmentRow } from './sequences.js';
 import type { MessagesService } from './messages.js';
 import type { ChatMediaService } from './chat-media.js';
 import type { CallsService } from './calls.js';
+import type { CallServicesService } from './call-services.js';
 import type { OfficialNumbersService } from './official.js';
 import type { OutboxService, OutboxRow } from './outbox.js';
 import type { ContactsService, ContactRow } from './contacts.js';
@@ -35,6 +36,8 @@ export interface DispatcherDeps {
   official?: OfficialNumbersService;
   /** Deletes call recordings past the business's retention. */
   calls?: CallsService;
+  /** Downloads calling services' recordings and keeps their delivery log trimmed. */
+  callServices?: CallServicesService;
 }
 
 type SendOutcome = 'sent' | 'failed' | 'skipped' | 'transient' | 'empty';
@@ -193,10 +196,12 @@ export class Dispatcher {
       this.deps.inbound.pruneReceipts();
       this.deps.autoReplies.pruneHits();
       this.deps.calls?.prune();
+      this.deps.callServices?.prune();
       this.deps.chatMedia?.pruneOldMessages(this.deps.settings.get().inboxRetentionDays);
     } catch (error) {
       this.core.log.warn(`Maintenance failed: ${String(error)}`);
     }
+    void this.deps.callServices?.work().catch(error => this.core.log.warn(`Call recording download failed: ${String(error)}`));
     void this.deps.official?.refreshPending().catch(error => this.core.log.warn(`Template review check failed: ${String(error)}`));
   }
 

@@ -71,7 +71,8 @@ export interface DeviceRow {
 
 interface CallRow {
   id: number;
-  device_id: number;
+  /** The phone it came from; null for a call from a calling service. */
+  device_id: number | null;
   user_id: number;
   contact_id: number | null;
   phone: string;
@@ -83,6 +84,10 @@ interface CallRow {
   recording_mime: string | null;
   recording_size: number | null;
   created_at: string;
+  /** The calling service it came from (Superfone, ...); null for a phone-app call. */
+  service_id: number | null;
+  external_id: string | null;
+  staff_key: string | null;
 }
 
 export interface Call {
@@ -97,7 +102,9 @@ export interface Call {
   answered: boolean;
   recording: 'pending' | 'saved' | 'none' | 'deleted';
   recordingMime: string | null;
+  /** The phone's name, or the calling service's ("Superfone"). */
   device: string;
+  source: 'phone' | 'service';
 }
 
 export interface CallDevice {
@@ -301,9 +308,16 @@ export class CallsService {
       }));
   }
 
-  /** When the business connected its first phone: remarks before then aren't checked for calls. */
+  /**
+   * When the business connected its first phone (or calling service): remarks before then aren't
+   * checked for calls.
+   */
   private trackingSince(): string | null {
-    return this.core.db.get<{ at: string | null }>('SELECT MIN(created_at) AS at FROM call_devices')?.at ?? null;
+    return (
+      this.core.db.get<{ at: string | null }>(
+        'SELECT MIN(at) AS at FROM (SELECT MIN(created_at) AS at FROM call_devices UNION ALL SELECT MIN(created_at) AS at FROM call_services)',
+      )?.at ?? null
+    );
   }
 
   // ---------------------------------------------------------------- from the phone
@@ -433,7 +447,7 @@ export class CallsService {
 
   // ---------------------------------------------------------------- for the business
 
-  private toCall(row: CallRow & { contact_name: string | null; device_name: string | null }): Call {
+  private toCall(row: CallRow & { contact_name: string | null; device_name: string | null; service_name: string | null }): Call {
     return {
       id: row.id,
       userId: row.user_id,
@@ -446,7 +460,8 @@ export class CallsService {
       answered: row.duration > 0,
       recording: row.recording_status,
       recordingMime: row.recording_status === 'saved' ? row.recording_mime : null,
-      device: row.device_name ?? 'Phone',
+      device: row.device_name ?? row.service_name ?? 'Phone',
+      source: row.service_id ? 'service' : 'phone',
     };
   }
 
@@ -467,9 +482,10 @@ export class CallsService {
     if (q.to) where.push('k.started_at < ?'), params.push(this.dayStart(q.to, 1));
     const sql = where.join(' AND ');
     const total = this.core.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM calls k WHERE ${sql}`, ...params)?.n ?? 0;
-    const rows = this.core.db.all<CallRow & { contact_name: string | null; device_name: string | null }>(
-      `SELECT k.*, c.name AS contact_name, d.name AS device_name FROM calls k
+    const rows = this.core.db.all<CallRow & { contact_name: string | null; device_name: string | null; service_name: string | null }>(
+      `SELECT k.*, c.name AS contact_name, d.name AS device_name, sv.name AS service_name FROM calls k
          LEFT JOIN contacts c ON c.id = k.contact_id LEFT JOIN call_devices d ON d.id = k.device_id
+         LEFT JOIN call_services sv ON sv.id = k.service_id
         WHERE ${sql} ORDER BY k.started_at DESC, k.id DESC LIMIT ? OFFSET ?`,
       ...params,
       q.pageSize,
@@ -549,7 +565,12 @@ export class CallsService {
       byUser.set(r.user_id, { ...empty(r.user_id), calls: r.calls, outgoing: r.outgoing, answered: r.answered, talkSeconds: r.talk, leadsCalled: r.leads, recorded: r.recorded });
     }
     for (const u of unchecked) byUser.set(u.user_id, { ...(byUser.get(u.user_id) ?? empty(u.user_id)), remarksWithoutCall: u.n });
-    return { tracking: !!since, people: [...byUser.values()].sort((a, b) => b.calls - a.calls), devices: this.devices() };
+    // People whose calls come from a calling service (they may have no phone connected at all).
+    const services = this.core.db.all<{ userId: number; name: string; lastCallAt: string }>(
+      `SELECT k.user_id AS userId, sv.name AS name, MAX(k.started_at) AS lastCallAt FROM calls k
+         JOIN call_services sv ON sv.id = k.service_id WHERE sv.removed_at IS NULL GROUP BY k.user_id, sv.id ORDER BY lastCallAt DESC`,
+    );
+    return { tracking: !!since, people: [...byUser.values()].sort((a, b) => b.calls - a.calls), devices: this.devices(), services };
   }
 
   /** The stored recording of a call, for playing in the browser. */
